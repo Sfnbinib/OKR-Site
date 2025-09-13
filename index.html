@@ -40,6 +40,29 @@
     .file{display:inline-block}
     footer{padding:16px;text-align:center;color:var(--muted);border-top:1px solid var(--border);font-size:12px}
     @media (max-width:900px){ .col-4{grid-column:span 12} }
+
+    /* Responsive layout additions */
+    .layout{display:flex;gap:16px;padding:16px}
+    .sidebar{width:260px;flex:0 0 260px}
+    .content{flex:1;min-width:0}
+    .sidebar .area-item{display:flex;align-items:center;gap:8px;padding:8px 10px;border:1px solid var(--border);border-radius:10px;cursor:pointer}
+    .sidebar .area-item.active{border-color:var(--accent);background:rgba(43,103,246,0.06)}
+    .chips{display:flex;flex-wrap:wrap;gap:8px}
+    .chip{border:1px solid var(--border);padding:6px 10px;border-radius:999px;cursor:pointer;font-size:12px;color:#555}
+    .chip.active{border-color:var(--accent);color:var(--accent)}
+    .desktop-only{display:block}
+    .mobile-only{display:none}
+    .task-card{border:1px solid var(--border);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px;background:#fff}
+    .badges{display:flex;gap:8px;flex-wrap:wrap}
+    .badge{border:1px solid var(--border);border-radius:8px;padding:4px 8px;font-size:12px;color:#555}
+    @media (max-width:900px){
+      .layout{flex-direction:column;padding:12px}
+      .sidebar{width:100%;flex:auto}
+      .desktop-only{display:none}
+      .mobile-only{display:block}
+      .mobile-grid{display:grid;grid-template-columns:repeat(1,1fr);gap:12px}
+      @media (min-width:520px){ .mobile-grid{grid-template-columns:repeat(2,1fr)} }
+    }
   </style>
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <script src="https://unpkg.com/papaparse@5.4.1/papaparse.min.js"></script>
@@ -75,7 +98,14 @@
 
     <div id="areasContainer" class="col-12 row"></div>
 
+    <!-- Responsive layout: sidebar + content for tasks -->
     <div class="col-12 card">
+      <div class="layout">
+        <aside class="sidebar">
+          <div class="title" style="margin-bottom:8px">Фильтр по области</div>
+          <div id="areasSidebar" class="chips"></div>
+        </aside>
+        <div class="content" style="width:100%">
       <div class="row" style="align-items:center;margin-bottom:8px">
         <div class="title">Задачи</div>
         <div class="sep"></div>
@@ -89,7 +119,7 @@
           </select>
         </div>
       </div>
-      <div style="overflow:auto">
+      <div class="desktop-only" style="overflow:auto">
         <table>
           <thead>
             <tr>
@@ -106,6 +136,11 @@
           <tbody id="tasksBody"></tbody>
         </table>
       </div>
+      <div class="mobile-only">
+        <div id="tasksCards" class="mobile-grid"></div>
+      </div>
+        </div>
+      </div>
     </div>
   </section>
 
@@ -117,6 +152,7 @@ const state = {
   areas: [], krs: [], tasks: [], daily: [],
   charts: {},
   filenames: {},
+  selectedArea: null,
 };
 
 function parseCSVFile(file){
@@ -208,15 +244,46 @@ function renderAreas(){
         plugins:{ legend:{display:false}, tooltip:{enabled:false} }
       }
     });
+
+    // click to filter by area
+    card.style.cursor = 'pointer';
+    card.addEventListener('click', ()=> setSelectedArea(String(areaId)));
   });
+}
+
+function renderSidebarAreas(){
+  const wrap = document.getElementById('areasSidebar');
+  if(!wrap) return;
+  wrap.innerHTML = '';
+  const all = document.createElement('span');
+  all.className = 'chip' + (state.selectedArea? '':' active');
+  all.textContent = 'Все области';
+  all.addEventListener('click', ()=> setSelectedArea(null));
+  wrap.appendChild(all);
+  computeAreaList().forEach(id=>{
+    const chip = document.createElement('span');
+    chip.className = 'chip' + (String(state.selectedArea)===String(id)?' active':'');
+    chip.textContent = String(id);
+    chip.addEventListener('click', ()=> setSelectedArea(String(id)));
+    wrap.appendChild(chip);
+  });
+}
+
+function setSelectedArea(areaId){
+  state.selectedArea = areaId;
+  renderSidebarAreas();
+  renderTasks();
 }
 
 function renderTasks(){
   const body = document.getElementById("tasksBody");
-  body.innerHTML = "";
+  const cards = document.getElementById("tasksCards");
+  if(body) body.innerHTML = "";
+  if(cards) cards.innerHTML = "";
   const sort = document.getElementById("sortBy").value;
 
   let rows = state.tasks.slice();
+  if(state.selectedArea){ rows = rows.filter(r=> String(r.area)===String(state.selectedArea)); }
   rows.forEach(r=> r._priority = priorityScore(r));
 
   if(sort==='priority') rows.sort((a,b)=>b._priority - a._priority);
@@ -225,19 +292,39 @@ function renderTasks(){
   if(sort==='impact') rows.sort((a,b)=> (b.impact||0)-(a.impact||0));
 
   rows.forEach(t=>{
-    const tr = document.createElement("tr");
     const links = String(t.links||"").split("|").filter(Boolean).map(u=>`<a href="${u}" target="_blank">link</a>`).join(" · ");
-    tr.innerHTML = `
-      <td>${t.area||""}</td>
-      <td>${t.title||""}</td>
-      <td>${t._priority? t._priority.toFixed(2):"—"}</td>
-      <td>${t.points||""}</td>
-      <td>${t.type||""}</td>
-      <td>${t.status||""}</td>
-      <td>${t.due_date||""}</td>
-      <td>${links}</td>
-    `;
-    body.appendChild(tr);
+    // desktop table row
+    if(body){
+      const tr = document.createElement("tr");
+      tr.innerHTML = `
+        <td>${t.area||""}</td>
+        <td>${t.title||""}</td>
+        <td>${t._priority? t._priority.toFixed(2):"—"}</td>
+        <td>${t.points||""}</td>
+        <td>${t.type||""}</td>
+        <td>${t.status||""}</td>
+        <td>${t.due_date||""}</td>
+        <td>${links}</td>
+      `;
+      body.appendChild(tr);
+    }
+    // mobile card
+    if(cards){
+      const card = document.createElement('div');
+      card.className = 'task-card';
+      card.innerHTML = `
+        <div style="font-weight:600">${t.title||''}</div>
+        <div class="badges">
+          <span class="badge">Area: ${t.area||''}</span>
+          <span class="badge">Priority: ${t._priority? t._priority.toFixed(2):'—'}</span>
+          <span class="badge">Points: ${t.points||0}</span>
+          ${t.due_date? `<span class=\"badge\">Due: ${t.due_date}</span>`:''}
+        </div>
+        <div class="muted" style="font-size:13px">${t.type||''} · ${t.status||''}</div>
+        <div>${links}</div>
+      `;
+      cards.appendChild(card);
+    }
   });
 }
 
@@ -254,6 +341,7 @@ function handleFiles(files){
     });
     updateHeaderBadges();
     renderAreas();
+    renderSidebarAreas();
     renderTasks();
   }).catch(err=>{
     alert("Ошибка импорта CSV: "+err.message);
@@ -338,6 +426,7 @@ updateHeaderBadges();
     await loadAllCSVs();
     updateHeaderBadges();
     renderAreas();
+    renderSidebarAreas();
     renderTasks();
   }catch(e){
     // no-op; manual import remains available
