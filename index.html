@@ -1,0 +1,349 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Minimal CSV Dashboard — OKR / Tasks</title>
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
+  <style>
+    :root{
+      --fg:#0a0a0a; --bg:#ffffff; --muted:#777; --accent:#2B67F6; --border:#e9e9ef;
+    }
+    *{box-sizing:border-box}
+    body{margin:0;font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:var(--fg);background:var(--bg)}
+    header{padding:24px 20px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px}
+    h1{font-size:20px;margin:0;font-weight:800;letter-spacing:0.2px}
+    .row{display:flex;gap:16px;flex-wrap:wrap}
+    .card{background:#fff;border:1px solid var(--border);border-radius:14px;padding:16px}
+    .controls{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+    .pill{border:1px solid var(--border);padding:8px 10px;border-radius:999px;font-size:12px;color:var(--muted)}
+    .grid{display:grid;grid-template-columns:repeat(12,1fr);gap:16px;padding:16px}
+    .col-4{grid-column:span 4}
+    .col-12{grid-column:span 12}
+    .title{font-size:13px;color:var(--muted);margin:0 0 8px 0}
+    .big{font-size:24px;font-weight:800;margin:6px 0}
+    table{width:100%;border-collapse:separate;border-spacing:0 8px}
+    th,td{text-align:left;padding:10px 12px;font-size:14px}
+    thead th{color:#555;font-weight:600}
+    tbody tr{background:#fff;border:1px solid var(--border)}
+    tbody td{border-top:1px solid var(--border);border-bottom:1px solid(var(--border))}
+    tbody td:first-child{border-left:1px solid var(--border);border-top-left-radius:10px;border-bottom-left-radius:10px}
+    tbody td:last-child{border-right:1px solid var(--border);border-top-right-radius:10px;border-bottom-right-radius:10px}
+    .btn{appearance:none;border:1px solid var(--border);background:#fff;border-radius:10px;padding:10px 12px;cursor:pointer}
+    .btn.primary{border-color:var(--accent);color:#fff;background:var(--accent);}
+    .muted{color:var(--muted)}
+    .area-card{display:flex;gap:16px;align-items:center}
+    .area-meta{min-width:160px}
+    .tag{font-size:11px;border:1px solid var(--border);padding:4px 8px;border-radius:999px;color:#555}
+    .sep{flex:1}
+    .file{display:inline-block}
+    footer{padding:16px;text-align:center;color:var(--muted);border-top:1px solid var(--border);font-size:12px}
+    @media (max-width:900px){ .col-4{grid-column:span 12} }
+  </style>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="https://unpkg.com/papaparse@5.4.1/papaparse.min.js"></script>
+</head>
+<body>
+  <header>
+    <h1>CSV Dashboard — OKR / Tasks</h1>
+    <div class="controls">
+      <span id="lastUpdate" class="pill">Last CSV update: —</span>
+      <label class="btn">
+        Импорт CSV
+        <input id="fileInput" class="file" type="file" accept=".csv" multiple style="display:none">
+      </label>
+      <button id="exportBtn" class="btn">Экспорт CSV (zip)</button>
+    </div>
+  </header>
+
+  <section class="grid">
+    <div class="col-12 card">
+      <div class="row" style="align-items:center">
+        <div>
+          <div class="title">Области</div>
+          <div class="big" id="areasCount">—</div>
+        </div>
+        <div class="sep"></div>
+        <div class="muted">Файлы: <span id="hasAreas" class="tag">areas.csv: —</span>
+          <span id="hasKrs" class="tag">krs.csv: —</span>
+          <span id="hasTasks" class="tag">tasks.csv: —</span>
+          <span id="hasDaily" class="tag">daily.csv: —</span>
+        </div>
+      </div>
+    </div>
+
+    <div id="areasContainer" class="col-12 row"></div>
+
+    <div class="col-12 card">
+      <div class="row" style="align-items:center;margin-bottom:8px">
+        <div class="title">Задачи</div>
+        <div class="sep"></div>
+        <div>
+          <label class="muted" style="margin-right:8px">Сортировать по:</label>
+          <select id="sortBy" class="btn">
+            <option value="priority">PriorityScore</option>
+            <option value="due">Дедлайн</option>
+            <option value="points">Points</option>
+            <option value="impact">Impact</option>
+          </select>
+        </div>
+      </div>
+      <div style="overflow:auto">
+        <table>
+          <thead>
+            <tr>
+              <th>Area</th>
+              <th>Title</th>
+              <th>Priority</th>
+              <th>Points</th>
+              <th>Type</th>
+              <th>Status</th>
+              <th>Due</th>
+              <th>Links</th>
+            </tr>
+          </thead>
+          <tbody id="tasksBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <footer>Клиентский режим (без сервера). Данные живут в памяти; используйте Экспорт/Импорт CSV для сохранения.</footer>
+
+<script>
+// State
+const state = {
+  areas: [], krs: [], tasks: [], daily: [],
+  charts: {},
+  filenames: {},
+};
+
+function parseCSVFile(file){
+  return new Promise((resolve,reject)=>{
+    Papa.parse(file, {
+      header:true, skipEmptyLines:true, dynamicTyping:true,
+      complete: results => resolve({name:file.name, rows:results.data}),
+      error: err => reject(err)
+    });
+  });
+}
+
+function computeAreaList(){
+  let ids = new Set();
+  state.areas.forEach(a=>ids.add(a.id));
+  state.krs.forEach(k=>ids.add(k.area_id));
+  state.tasks.forEach(t=>ids.add(t.area));
+  return Array.from(ids).filter(Boolean);
+}
+
+function computeAreaPercent(areaId){
+  const list = state.krs.filter(k=>String(k.area_id)===String(areaId));
+  if(!list.length) return 0;
+  let cur=0, tar=0;
+  list.forEach(k=>{ cur += (+k.current||0); tar += (+k.target||0); });
+  if(tar<=0) return 0;
+  return Math.min(cur/tar, 1);
+}
+
+function computeVelocity(areaId){
+  return state.tasks.filter(t=>String(t.area)===String(areaId) && String(t.status).toLowerCase().includes("done"))
+                    .reduce((s,t)=>s+(+t.points||0),0);
+}
+
+function priorityScore(t){
+  const impact=+t.impact||0, urgency=+t.urgency||0, confidence=+t.confidence||1, effort=Math.max(+t.effort||1,1);
+  return (impact*urgency*confidence)/effort;
+}
+
+function updateHeaderBadges(){
+  document.getElementById("hasAreas").textContent = `areas.csv: ${state.areas.length?'OK':'—'}`;
+  document.getElementById("hasKrs").textContent = `krs.csv: ${state.krs.length?'OK':'—'}`;
+  document.getElementById("hasTasks").textContent = `tasks.csv: ${state.tasks.length?'OK':'—'}`;
+  document.getElementById("hasDaily").textContent = `daily.csv: ${state.daily.length?'OK':'—'}`;
+  document.getElementById("areasCount").textContent = computeAreaList().length || "—";
+  const ts = new Date().toLocaleString();
+  document.getElementById("lastUpdate").textContent = `Last CSV update: ${ts}`;
+}
+
+function renderAreas(){
+  const container = document.getElementById("areasContainer");
+  container.innerHTML = "";
+  const list = computeAreaList();
+
+  list.forEach(areaId=>{
+    const percent = computeAreaPercent(areaId);
+    const velocity = computeVelocity(areaId);
+
+    const card = document.createElement("div");
+    card.className = "card";
+    card.style.width = "340px";
+
+    const wrap = document.createElement("div");
+    wrap.className = "area-card";
+
+    const canvas = document.createElement("canvas");
+    canvas.width = 120; canvas.height = 120;
+
+    const meta = document.createElement("div");
+    meta.className = "area-meta";
+    meta.innerHTML = `
+      <div class="title">${areaId}</div>
+      <div class="big">${Math.round(percent*100)}%</div>
+      <div class="muted">Velocity: ${velocity}</div>
+    `;
+
+    wrap.appendChild(canvas);
+    wrap.appendChild(meta);
+    card.appendChild(wrap);
+    container.appendChild(card);
+
+    const ctx = canvas.getContext('2d');
+    if(state.charts[areaId]){ state.charts[areaId].destroy(); }
+    state.charts[areaId] = new Chart(ctx, {
+      type:'doughnut',
+      data:{ datasets:[{ data:[percent*100, 100-percent*100] }] },
+      options:{
+        cutout:'70%',
+        plugins:{ legend:{display:false}, tooltip:{enabled:false} }
+      }
+    });
+  });
+}
+
+function renderTasks(){
+  const body = document.getElementById("tasksBody");
+  body.innerHTML = "";
+  const sort = document.getElementById("sortBy").value;
+
+  let rows = state.tasks.slice();
+  rows.forEach(r=> r._priority = priorityScore(r));
+
+  if(sort==='priority') rows.sort((a,b)=>b._priority - a._priority);
+  if(sort==='due') rows.sort((a,b)=> String(a.due_date||'').localeCompare(String(b.due_date||'')));
+  if(sort==='points') rows.sort((a,b)=> (b.points||0)-(a.points||0));
+  if(sort==='impact') rows.sort((a,b)=> (b.impact||0)-(a.impact||0));
+
+  rows.forEach(t=>{
+    const tr = document.createElement("tr");
+    const links = String(t.links||"").split("|").filter(Boolean).map(u=>`<a href="${u}" target="_blank">link</a>`).join(" · ");
+    tr.innerHTML = `
+      <td>${t.area||""}</td>
+      <td>${t.title||""}</td>
+      <td>${t._priority? t._priority.toFixed(2):"—"}</td>
+      <td>${t.points||""}</td>
+      <td>${t.type||""}</td>
+      <td>${t.status||""}</td>
+      <td>${t.due_date||""}</td>
+      <td>${links}</td>
+    `;
+    body.appendChild(tr);
+  });
+}
+
+function handleFiles(files){
+  const promises = Array.from(files).map(parseCSVFile);
+  Promise.all(promises).then(results=>{
+    results.forEach(({name, rows})=>{
+      const key = name.toLowerCase();
+      state.filenames[key] = true;
+      if(key.includes("areas")) state.areas = rows;
+      else if(key.includes("krs")) state.krs = rows;
+      else if(key.includes("tasks")) state.tasks = rows;
+      else if(key.includes("daily")) state.daily = rows;
+    });
+    updateHeaderBadges();
+    renderAreas();
+    renderTasks();
+  }).catch(err=>{
+    alert("Ошибка импорта CSV: "+err.message);
+  });
+}
+
+function toCSV(rows){
+  if(!rows || !rows.length) return "";
+  const cols = Object.keys(rows[0]);
+  const escape = v => {
+    if(v===null||v===undefined) return "";
+    const s = String(v);
+    if(s.includes('"')||s.includes(',')||s.includes('\n')){
+      return '"' + s.replace(/"/g,'""') + '"';
+    }
+    return s;
+  };
+  const header = cols.join(",");
+  const lines = rows.map(r=> cols.map(c=>escape(r[c])).join(","));
+  return [header,...lines].join("\n");
+}
+
+function download(filename, content){
+  const blob = new Blob([content], {type: 'text/plain;charset=utf-8'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+async function exportZip(){
+  const files = [
+    {name:"areas.csv", data: toCSV(state.areas)},
+    {name:"krs.csv", data: toCSV(state.krs)},
+    {name:"tasks.csv", data: toCSV(state.tasks)},
+    {name:"daily.csv", data: toCSV(state.daily)},
+    {name:"README.txt", data: "Exported from Minimal CSV Dashboard"}
+  ];
+  files.forEach(f=> download(f.name, f.data));
+}
+
+// Autoload CSVs from /data on startup (with cache-busting)
+async function fetchCSV(url){
+  const sep = url.includes('?') ? '&' : '?';
+  const res = await fetch(`${url}${sep}v=${Date.now()}`, { cache: 'no-store' });
+  if(!res.ok) throw new Error(`Failed to fetch ${url}: ${res.status}`);
+  const text = await res.text();
+  const parsed = Papa.parse(text, { header:true, skipEmptyLines:true, dynamicTyping:true });
+  return parsed.data || [];
+}
+
+async function loadAllCSVs(){
+  const entries = [
+    {key:'areas', path:'data/areas.csv'},
+    {key:'krs',   path:'data/krs.csv'},
+    {key:'tasks', path:'data/tasks.csv'},
+    {key:'daily', path:'data/daily.csv'},
+  ];
+  for(const e of entries){
+    try{
+      const rows = await fetchCSV(e.path);
+      if(Array.isArray(rows) && rows.length){
+        state[e.key] = rows;
+        state.filenames[e.path.toLowerCase()] = true;
+      }
+    }catch(err){
+      // ignore missing files to allow manual import fallback
+      // console.warn('CSV autoload skipped for', e.path, err);
+    }
+  }
+}
+
+document.getElementById("fileInput").addEventListener("change", e=> handleFiles(e.target.files));
+document.getElementById("exportBtn").addEventListener("click", exportZip);
+document.getElementById("sortBy").addEventListener("change", renderTasks);
+
+updateHeaderBadges();
+// Try to autoload CSVs when served over HTTP(S). file:// may block fetch.
+(async ()=>{
+  try{
+    await loadAllCSVs();
+    updateHeaderBadges();
+    renderAreas();
+    renderTasks();
+  }catch(e){
+    // no-op; manual import remains available
+    // console.warn('Autoload failed', e);
+  }
+})();
+</script>
+</body>
+</html>

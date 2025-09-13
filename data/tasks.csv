@@ -1,0 +1,4 @@
+id,area,kr_id,title,description,type,points,impact,urgency,effort,confidence,status,links,due_date
+T_SQL_001,SQL,KR_SQL_01,LeetCode SQL — 10 tasks,"Choose Easy/Medium mix. Focus on JOIN/AGGREGATION. Log mistakes.",Deep,5,4,4,3,0.9,TODO,https://leetcode.com/problemset/database/,2025-09-15
+T_LNK_002,LINKEDIN,KR_LNK_01,Finish Experience bullets for Role #1,"4–5 bullets with metrics; add keywords for ATS; export to PDF.",Deep,3,5,3,2,0.95,IN_PROGRESS,,2025-09-14
+T_CLB_003,CLUB,KR_CLB_01,Draft meeting agenda template,"Create Notion template: goals, timeboxes, action items.",Support,2,3,3,1,0.95,TODO,,2025-09-16

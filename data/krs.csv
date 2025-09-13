@@ -1,0 +1,4 @@
+id,area_id,name,target,current,unit
+KR_SQL_01,SQL,Solve 200 SQL tasks,200,45,tasks
+KR_LNK_01,LINKEDIN,Ship 1-page resume + 3 tailored versions,4,1,docs
+KR_CLB_01,CLUB,Run 4 club sessions with agenda/notes,4,1,sessions
